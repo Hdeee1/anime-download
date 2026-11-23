@@ -20,6 +20,15 @@ let btnDownloadAllSeasonEl;
 let episodesContainerEl;
 let detailHeroPosterEl;
 
+let editUrlModalEl;
+let editUrlModalSubtitleEl;
+let editUrlFormEl;
+let editUrlEpNumberEl;
+let editUrlInputEl;
+let btnCloseEditUrlModalEl;
+let btnCancelEditUrlEl;
+let btnSubmitEditUrlEl;
+
 let onDownloadsEnqueuedCb = null;
 let onJobCanceledCb = null;
 
@@ -43,6 +52,28 @@ export function initDetailView({ onDownloadsEnqueued, onJobCanceled } = {}) {
   btnDownloadAllSeasonEl = document.getElementById('btnDownloadAllSeason');
   episodesContainerEl = document.getElementById('episodesContainer');
   detailHeroPosterEl = document.getElementById('detailHeroPoster');
+
+  editUrlModalEl = document.getElementById('editUrlModal');
+  editUrlModalSubtitleEl = document.getElementById('editUrlModalSubtitle');
+  editUrlFormEl = document.getElementById('editUrlForm');
+  editUrlEpNumberEl = document.getElementById('editUrlEpNumber');
+  editUrlInputEl = document.getElementById('editUrlInput');
+  btnCloseEditUrlModalEl = document.getElementById('btnCloseEditUrlModal');
+  btnCancelEditUrlEl = document.getElementById('btnCancelEditUrl');
+  btnSubmitEditUrlEl = document.getElementById('btnSubmitEditUrl');
+
+  if (btnCloseEditUrlModalEl) btnCloseEditUrlModalEl.addEventListener('click', closeEditUrlModal);
+  if (btnCancelEditUrlEl) btnCancelEditUrlEl.addEventListener('click', closeEditUrlModal);
+  if (editUrlModalEl) {
+    editUrlModalEl.addEventListener('click', (e) => {
+      if (e.target === editUrlModalEl) {
+        closeEditUrlModal();
+      }
+    });
+  }
+  if (editUrlFormEl) {
+    editUrlFormEl.addEventListener('submit', handleEditUrlSubmit);
+  }
 
   onDownloadsEnqueuedCb = onDownloadsEnqueued;
   onJobCanceledCb = onJobCanceled;
@@ -306,6 +337,16 @@ export function renderSeasonEpisodes(seasonData) {
       `;
     }
 
+    const editButton = `
+      <button class="btn btn-secondary btn-sm btn-edit-url" data-ep="${ep.number}" title="Edit URL Episode" ${isJobActive ? 'disabled style="opacity: 0.5; cursor: not-allowed;"' : ''}>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+          <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+        </svg>
+        <span>Edit URL</span>
+      </button>
+    `;
+
     item.innerHTML = `
       <div class="ep-left">
         <label class="custom-checkbox">
@@ -317,6 +358,7 @@ export function renderSeasonEpisodes(seasonData) {
           <div class="ep-filename">${escapeHtml(ep.filename)}</div>
           <div class="ep-details">
             <span class="badge badge-gray">1080p Full HD</span>
+            <span class="badge badge-gray ep-url-badge" title="${escapeHtml(ep.url)}" style="max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: default; font-family: var(--font-mono); font-size: 0.7rem;">${escapeHtml(ep.url)}</span>
             <span id="ep-speed-${ep.number}" style="display: ${activeJob && activeJob.status === 'DOWNLOADING' ? 'inline' : 'none'}; font-family: var(--font-mono); color: var(--accent-cyan);">${escapeHtml(activeJob ? activeJob.speed : '')}</span>
           </div>
         </div>
@@ -325,6 +367,7 @@ export function renderSeasonEpisodes(seasonData) {
         <div id="ep-status-container-${ep.number}">
           ${statusBadge}
         </div>
+        ${editButton}
         <div id="ep-action-container-${ep.number}">
           ${actionButton}
         </div>
@@ -366,6 +409,98 @@ function attachEpisodeListEvents(seasonData) {
       await cancelJob(jobId);
     });
   });
+
+  document.querySelectorAll('.btn-edit-url').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const epNum = parseInt(btn.dataset.ep);
+      const ep = seasonData.episodes.find((e) => e.number === epNum);
+      if (ep) {
+        openEditUrlModal(ep);
+      }
+    });
+  });
+}
+
+export function openEditUrlModal(ep) {
+  if (!editUrlModalEl || !state.currentAnime) return;
+  const seasonData = state.currentAnime.seasons?.find(
+    (s) => s.season === state.currentSeasonNumber
+  );
+  if (editUrlModalSubtitleEl) {
+    editUrlModalSubtitleEl.textContent = `${state.currentAnime.title} — ${seasonData?.title || 'Season ' + state.currentSeasonNumber} (Episode ${ep.number})`;
+  }
+  if (editUrlEpNumberEl) {
+    editUrlEpNumberEl.value = ep.number;
+  }
+  if (editUrlInputEl) {
+    editUrlInputEl.value = ep.url || '';
+  }
+  editUrlModalEl.style.display = 'flex';
+  setTimeout(() => {
+    if (editUrlInputEl) {
+      editUrlInputEl.focus();
+      editUrlInputEl.select();
+    }
+  }, 50);
+}
+
+export function closeEditUrlModal() {
+  if (editUrlModalEl) {
+    editUrlModalEl.style.display = 'none';
+  }
+}
+
+async function handleEditUrlSubmit(e) {
+  e.preventDefault();
+  if (!state.currentAnime || !state.currentSeasonNumber) return;
+
+  const epNum = parseInt(editUrlEpNumberEl.value);
+  const newUrl = editUrlInputEl.value.trim();
+
+  if (!newUrl) {
+    showToast('URL tidak boleh kosong!', 'error');
+    return;
+  }
+  if (!newUrl.startsWith('http://') && !newUrl.startsWith('https://')) {
+    showToast('URL harus diawali dengan http:// atau https://', 'error');
+    return;
+  }
+
+  try {
+    if (btnSubmitEditUrlEl) {
+      btnSubmitEditUrlEl.disabled = true;
+      btnSubmitEditUrlEl.innerHTML = '<span>Menyimpan...</span>';
+    }
+
+    const updatedEp = await API.updateEpisodeUrl(
+      state.currentAnime.id,
+      state.currentSeasonNumber,
+      epNum,
+      newUrl
+    );
+
+    // Update in-memory state
+    const seasonData = state.currentAnime.seasons?.find(
+      (s) => s.season === state.currentSeasonNumber
+    );
+    if (seasonData) {
+      const ep = seasonData.episodes.find((e) => e.number === epNum);
+      if (ep) {
+        ep.url = updatedEp.url || newUrl;
+      }
+      renderSeasonEpisodes(seasonData);
+    }
+
+    closeEditUrlModal();
+    showToast(`URL Episode ${epNum} berhasil diperbarui!`, 'success');
+  } catch (err) {
+    showToast('Gagal memperbarui URL: ' + err.message, 'error');
+  } finally {
+    if (btnSubmitEditUrlEl) {
+      btnSubmitEditUrlEl.disabled = false;
+      btnSubmitEditUrlEl.innerHTML = '<span>Simpan URL</span>';
+    }
+  }
 }
 
 export function isEpisodeBusy(epNum, seasonNum) {

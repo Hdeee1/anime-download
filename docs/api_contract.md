@@ -158,6 +158,39 @@ Reloads the `anime_list.json` file from disk into server memory without restarti
 
 ---
 
+### 2.5 `PUT /api/anime/{id}/seasons/{season}/episodes/{episode}`
+Updates the direct MP4 download URL of an existing episode in the catalog. Changes are atomically persisted to `anime_list.json`. If the episode is currently queued or downloading, returns HTTP 409 Conflict.
+
+* **Method**: `PUT`
+* **Path Parameters**:
+  * `id`: Anime ID (e.g. `kusuriya-no-hitorigoto`)
+  * `season`: Season number (integer, e.g. `1`)
+  * `episode`: Episode number (integer, e.g. `2`)
+* **Request Header**: `Content-Type: application/json`
+* **Request Body**:
+```json
+{
+  "url": "https://storages.anime.com/Kusuriya%20no%20Hitorigoto-1080p-fixed.mp4"
+}
+```
+* **Status Code**: `200 OK`, `400 Bad Request`, `404 Not Found`, or `409 Conflict`
+* **Example Response**:
+```json
+{
+  "success": true,
+  "data": {
+    "number": 2,
+    "url": "https://storages.anime.com/Kusuriya%20no%20Hitorigoto-1080p-fixed.mp4",
+    "isDownloaded": false,
+    "filename": "Kusuriya no Hitorigoto - S01E02.mp4",
+    "fileSize": 0
+  },
+  "error": null
+}
+```
+
+---
+
 ## 3. Download Manager Endpoints
 
 ### 3.1 `POST /api/downloads`

@@ -2,19 +2,33 @@ package handler
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"anime-download/internal/catalog"
 	"anime-download/internal/model"
 )
 
-type AnimeHandler struct {
-	catalog *catalog.CatalogService
+type EpisodeBusyChecker interface {
+	IsEpisodeBusy(animeID string, season, episode int) bool
 }
 
-func NewAnimeHandler(catalog *catalog.CatalogService) *AnimeHandler {
-	return &AnimeHandler{catalog: catalog}
+type AnimeHandler struct {
+	catalog     *catalog.CatalogService
+	busyChecker EpisodeBusyChecker
+}
+
+func NewAnimeHandler(catalog *catalog.CatalogService, busyChecker ...EpisodeBusyChecker) *AnimeHandler {
+	var checker EpisodeBusyChecker
+	if len(busyChecker) > 0 {
+		checker = busyChecker[0]
+	}
+	return &AnimeHandler{
+		catalog:     catalog,
+		busyChecker: checker,
+	}
 }
 
 func writeJSON(w http.ResponseWriter, status int, data any) {
@@ -114,4 +128,65 @@ func (h *AnimeHandler) ImportAnime(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusCreated, detail)
+}
+
+// UpdateEpisodeURL handles PUT /api/anime/{id}/seasons/{season}/episodes/{episode}
+func (h *AnimeHandler) UpdateEpisodeURL(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPut {
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+
+	animeID := r.PathValue("id")
+	if animeID == "" {
+		writeError(w, http.StatusBadRequest, "Missing anime ID")
+		return
+	}
+
+	seasonStr := r.PathValue("season")
+	seasonNum, err := strconv.Atoi(seasonStr)
+	if err != nil || seasonNum <= 0 {
+		writeError(w, http.StatusBadRequest, "Invalid season number")
+		return
+	}
+
+	episodeStr := r.PathValue("episode")
+	episodeNum, err := strconv.Atoi(episodeStr)
+	if err != nil || episodeNum <= 0 {
+		writeError(w, http.StatusBadRequest, "Invalid episode number")
+		return
+	}
+
+	var req model.UpdateEpisodeURLRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid request payload: "+err.Error())
+		return
+	}
+
+	cleanURL := strings.TrimSpace(req.URL)
+	if cleanURL == "" {
+		writeError(w, http.StatusBadRequest, "URL cannot be empty")
+		return
+	}
+	if !strings.HasPrefix(cleanURL, "http://") && !strings.HasPrefix(cleanURL, "https://") {
+		writeError(w, http.StatusBadRequest, "URL must start with http:// or https://")
+		return
+	}
+
+	if h.busyChecker != nil && h.busyChecker.IsEpisodeBusy(animeID, seasonNum, episodeNum) {
+		writeError(w, http.StatusConflict, fmt.Sprintf("Episode %d is currently downloading or queued; please cancel the download before updating its URL", episodeNum))
+		return
+	}
+
+	detail, err := h.catalog.UpdateEpisodeURL(animeID, seasonNum, episodeNum, cleanURL)
+	if err != nil {
+		if strings.Contains(err.Error(), "not found") {
+			writeError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, detail)
 }

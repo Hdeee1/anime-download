@@ -108,3 +108,7 @@ type ImportAnimeRequest struct {
 	SeasonTitle  string              `json:"seasonTitle,omitempty"`
 	Episodes     []ImportEpisodeItem `json:"episodes"`
 }
+
+type UpdateEpisodeURLRequest struct {
+	URL string `json:"url"`
+}

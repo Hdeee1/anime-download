@@ -244,3 +244,45 @@ waitCancel:
 		t.Errorf("Expected job status to be CANCELED, got %s", savedJob.Status)
 	}
 }
+
+func TestWorkerPool_IsEpisodeBusy(t *testing.T) {
+	wp := NewWorkerPool(1, 10)
+	wp.Start()
+	defer wp.Stop()
+
+	if wp.IsEpisodeBusy("dummy", 1, 1) {
+		t.Errorf("Expected dummy job to not be busy")
+	}
+
+	job := &model.DownloadJob{
+		JobID:   "job-busy-test",
+		AnimeID: "busy-anime",
+		Season:  1,
+		Episode: 2,
+		Status:  model.StatusQueued,
+	}
+
+	wp.jobsMu.Lock()
+	wp.jobs[job.JobID] = job
+	wp.jobsMu.Unlock()
+
+	if !wp.IsEpisodeBusy("busy-anime", 1, 2) {
+		t.Errorf("Expected episode to be busy when queued")
+	}
+
+	wp.jobsMu.Lock()
+	job.Status = model.StatusDownloading
+	wp.jobsMu.Unlock()
+
+	if !wp.IsEpisodeBusy("busy-anime", 1, 2) {
+		t.Errorf("Expected episode to be busy when downloading")
+	}
+
+	wp.jobsMu.Lock()
+	job.Status = model.StatusCompleted
+	wp.jobsMu.Unlock()
+
+	if wp.IsEpisodeBusy("busy-anime", 1, 2) {
+		t.Errorf("Expected episode to not be busy when completed")
+	}
+}

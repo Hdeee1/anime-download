@@ -412,3 +412,76 @@ func (cs *CatalogService) FindEpisode(animeID string, seasonNumber, episodeNumbe
 
 	return "", "", fmt.Errorf("anime %s not found", animeID)
 }
+
+// UpdateEpisodeURL updates the direct download URL of a specific episode in an anime season.
+func (cs *CatalogService) UpdateEpisodeURL(animeID string, seasonNumber, episodeNumber int, newURL string) (*model.EpisodeDetail, error) {
+	cleanURL := strings.TrimSpace(newURL)
+	if cleanURL == "" {
+		return nil, fmt.Errorf("url cannot be empty")
+	}
+	if !strings.HasPrefix(cleanURL, "http://") && !strings.HasPrefix(cleanURL, "https://") {
+		return nil, fmt.Errorf("url must start with http:// or https://")
+	}
+
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+
+	if cs.data == nil {
+		return nil, fmt.Errorf("catalog data is not loaded")
+	}
+
+	var targetAnime *model.AnimeData
+	for i := range cs.data.Anime {
+		if cs.data.Anime[i].ID == animeID {
+			targetAnime = &cs.data.Anime[i]
+			break
+		}
+	}
+	if targetAnime == nil {
+		return nil, fmt.Errorf("anime with id %q not found", animeID)
+	}
+
+	var targetSeason *model.SeasonData
+	for i := range targetAnime.Seasons {
+		if targetAnime.Seasons[i].Season == seasonNumber {
+			targetSeason = &targetAnime.Seasons[i]
+			break
+		}
+	}
+	if targetSeason == nil {
+		return nil, fmt.Errorf("season %d not found for anime %q", seasonNumber, animeID)
+	}
+
+	epIdx := -1
+	for i := range targetSeason.Episodes {
+		if targetSeason.Episodes[i].Number == episodeNumber {
+			epIdx = i
+			break
+		}
+	}
+	if epIdx == -1 {
+		return nil, fmt.Errorf("episode %d not found in season %d", episodeNumber, seasonNumber)
+	}
+
+	targetSeason.Episodes[epIdx].URL = cleanURL
+
+	if err := cs.saveToFileLocked(); err != nil {
+		return nil, fmt.Errorf("failed to save catalog: %w", err)
+	}
+
+	_, filename, fullPath := cs.GetStoragePath(targetAnime.Title, seasonNumber, episodeNumber)
+	isDownloaded := false
+	var fileSize int64 = 0
+	if info, err := os.Stat(fullPath); err == nil && !info.IsDir() && info.Size() > 0 {
+		isDownloaded = true
+		fileSize = info.Size()
+	}
+
+	return &model.EpisodeDetail{
+		Number:       episodeNumber,
+		URL:          cleanURL,
+		IsDownloaded: isDownloaded,
+		Filename:     filename,
+		FileSize:     fileSize,
+	}, nil
+}

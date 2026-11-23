@@ -211,3 +211,90 @@ func TestCatalogService_AddOrUpdateAnime(t *testing.T) {
 		}
 	}
 }
+
+func TestCatalogService_UpdateEpisodeURL(t *testing.T) {
+	tempDir := t.TempDir()
+	jsonFile := filepath.Join(tempDir, "test_anime.json")
+	storageDir := filepath.Join(tempDir, "storage")
+
+	sampleJSON := `{
+  "anime": [
+    {
+      "id": "my-hero",
+      "title": "My Hero Academia",
+      "seasons": [
+        {
+          "season": 1,
+          "title": "Season 1",
+          "totalEpisodes": 1,
+          "episodes": [
+            { "number": 1, "url": "https://example.com/old_ep1.mp4" }
+          ]
+        }
+      ]
+    }
+  ]
+}`
+	if err := os.WriteFile(jsonFile, []byte(sampleJSON), 0644); err != nil {
+		t.Fatalf("Failed to write test json: %v", err)
+	}
+
+	cs, err := NewCatalogService(jsonFile, storageDir)
+	if err != nil {
+		t.Fatalf("Failed to initialize catalog service: %v", err)
+	}
+
+	// 1. Successful update
+	newURL := "https://example.com/new_ep1.mp4"
+	epDetail, err := cs.UpdateEpisodeURL("my-hero", 1, 1, newURL)
+	if err != nil {
+		t.Fatalf("Expected successful update, got: %v", err)
+	}
+	if epDetail.URL != newURL {
+		t.Errorf("Expected URL %q, got %q", newURL, epDetail.URL)
+	}
+	if epDetail.Number != 1 {
+		t.Errorf("Expected episode number 1, got %d", epDetail.Number)
+	}
+
+	// Verify persistence in memory
+	_, directURL, err := cs.FindEpisode("my-hero", 1, 1)
+	if err != nil || directURL != newURL {
+		t.Errorf("Expected FindEpisode to return new URL, got %q, err: %v", directURL, err)
+	}
+
+	// Verify persistence to disk by reloading a new catalog instance from the file
+	csReloaded, err := NewCatalogService(jsonFile, storageDir)
+	if err != nil {
+		t.Fatalf("Failed to reload catalog: %v", err)
+	}
+	_, reloadedURL, err := csReloaded.FindEpisode("my-hero", 1, 1)
+	if err != nil || reloadedURL != newURL {
+		t.Errorf("Expected reloaded URL to match %q, got %q", newURL, reloadedURL)
+	}
+
+	// 2. Validation: Empty URL
+	if _, err := cs.UpdateEpisodeURL("my-hero", 1, 1, "   "); err == nil {
+		t.Errorf("Expected error for empty URL, got nil")
+	}
+
+	// 3. Validation: Non-http URL
+	if _, err := cs.UpdateEpisodeURL("my-hero", 1, 1, "ftp://example.com/video.mp4"); err == nil {
+		t.Errorf("Expected error for non-http URL, got nil")
+	}
+
+	// 4. Validation: Anime not found
+	if _, err := cs.UpdateEpisodeURL("non-existent-anime", 1, 1, newURL); err == nil {
+		t.Errorf("Expected error for non-existent anime, got nil")
+	}
+
+	// 5. Validation: Season not found
+	if _, err := cs.UpdateEpisodeURL("my-hero", 99, 1, newURL); err == nil {
+		t.Errorf("Expected error for non-existent season, got nil")
+	}
+
+	// 6. Validation: Episode not found
+	if _, err := cs.UpdateEpisodeURL("my-hero", 1, 999, newURL); err == nil {
+		t.Errorf("Expected error for non-existent episode, got nil")
+	}
+}

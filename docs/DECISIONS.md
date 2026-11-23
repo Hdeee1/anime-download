@@ -16,3 +16,8 @@
     - Enables per-module HTTP browser caching.
   - **Negative / Trade-off:**
     - Requires a modern browser supporting Native ES Modules (supported by >99% of global browsers since 2018).
+
+## 2026-11-23 Endpoint and UI for Editing Episode URLs
+Context: Users may enter incorrect, broken, or expired direct download URLs when adding new anime or appending episodes. Previously, modifying an episode URL required manual JSON editing or re-importing the episode with exact metadata.
+Decision: Introduce a dedicated REST endpoint `PUT /api/anime/{id}/seasons/{season}/episodes/{episode}` backed by atomic catalog persistence and active download conflict checks, paired with an interactive modal and direct "Edit URL" action button on each episode row in the detail view.
+Consequences: Users can immediately inspect and correct episode URLs directly in the UI without restarting the application or risking corruption, while concurrent downloads of the same episode are protected against in-flight race conditions.

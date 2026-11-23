@@ -25,6 +25,20 @@ export const API = {
     return json.data;
   },
 
+  async put(url, body = {}) {
+    const res = await fetch(url, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.error || `HTTP error ${res.status}`);
+    }
+    const json = await res.json();
+    return json.data;
+  },
+
   async delete(url) {
     const res = await fetch(url, { method: 'DELETE' });
     if (!res.ok) {
@@ -50,6 +64,10 @@ export const API = {
 
   async importAnime(payload) {
     return this.post('/api/anime', payload);
+  },
+
+  async updateEpisodeUrl(animeId, seasonNumber, episodeNumber, url) {
+    return this.put(`/api/anime/${animeId}/seasons/${seasonNumber}/episodes/${episodeNumber}`, { url });
   },
 
   // Download Endpoints
