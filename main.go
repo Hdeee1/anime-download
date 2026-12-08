@@ -107,6 +107,8 @@ func main() {
 	mux.HandleFunc("POST /api/anime/{id}/extract", animeHandler.BatchExtractAnime)
 	mux.HandleFunc("POST /api/anime/{id}/seasons/{season}/episodes/{episode}/archive", animeHandler.ArchiveEpisode)
 	mux.HandleFunc("POST /api/anime/{id}/seasons/{season}/episodes/{episode}/extract", animeHandler.ExtractEpisode)
+	mux.HandleFunc("POST /api/library/scan", animeHandler.ScanLibrary)
+	mux.HandleFunc("POST /api/library/organize", animeHandler.OrganizeLibrary)
 
 	mux.HandleFunc("POST /api/downloads", downloadHandler.EnqueueDownloads)
 	mux.HandleFunc("GET /api/downloads", downloadHandler.GetDownloads)

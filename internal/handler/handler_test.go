@@ -374,3 +374,77 @@ func TestAnimeHandler_ArchiveAndExtractEndpoints(t *testing.T) {
 		t.Fatalf("expected 400 Bad Request for invalid archiveFormat, got %d", rrBadFmt.Code)
 	}
 }
+
+func TestAnimeHandler_LibraryScanAndOrganize(t *testing.T) {
+	storageDir := t.TempDir()
+	jsonFile := filepath.Join(t.TempDir(), "anime_list.json")
+	if err := os.WriteFile(jsonFile, []byte(`{"anime":[]}`), 0644); err != nil {
+		t.Fatalf("write json: %v", err)
+	}
+
+	legacyDir := filepath.Join(storageDir, "Violet Evergarden Season 1")
+	if err := os.MkdirAll(legacyDir, 0755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	legacyFile := filepath.Join(legacyDir, "Violet Evergarden_1-1080p-1738655905038.mp4")
+	if err := os.WriteFile(legacyFile, []byte("video"), 0644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+
+	cs, err := catalog.NewCatalogService(jsonFile, storageDir)
+	if err != nil {
+		t.Fatalf("NewCatalogService: %v", err)
+	}
+	animeHandler := NewAnimeHandler(cs)
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/library/scan", animeHandler.ScanLibrary)
+	mux.HandleFunc("POST /api/library/organize", animeHandler.OrganizeLibrary)
+
+	// 1. Scan
+	reqScan := httptest.NewRequest(http.MethodPost, "/api/library/scan", nil)
+	rrScan := httptest.NewRecorder()
+	mux.ServeHTTP(rrScan, reqScan)
+	if rrScan.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for ScanLibrary, got %d: %s", rrScan.Code, rrScan.Body.String())
+	}
+
+	var scanResp struct {
+		Success bool `json:"success"`
+		Data    struct {
+			TotalFound int                     `json:"totalFound"`
+			Items      []model.LibraryScanItem `json:"items"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rrScan.Body.Bytes(), &scanResp); err != nil {
+		t.Fatalf("unmarshal scan response: %v", err)
+	}
+	if scanResp.Data.TotalFound != 1 {
+		t.Fatalf("expected 1 found item, got %d", scanResp.Data.TotalFound)
+	}
+
+	// 2. Organize
+	orgBody, _ := json.Marshal(model.LibraryOrganizeRequest{
+		Items: []model.LibraryOrganizeItem{
+			{
+				SourcePath:    scanResp.Data.Items[0].SourcePath,
+				AnimeTitle:    scanResp.Data.Items[0].AnimeTitle,
+				SeasonNumber:  scanResp.Data.Items[0].SeasonNumber,
+				EpisodeNumber: scanResp.Data.Items[0].EpisodeNumber,
+			},
+		},
+	})
+	reqOrg := httptest.NewRequest(http.MethodPost, "/api/library/organize", bytes.NewReader(orgBody))
+	rrOrg := httptest.NewRecorder()
+	mux.ServeHTTP(rrOrg, reqOrg)
+	if rrOrg.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for OrganizeLibrary, got %d: %s", rrOrg.Code, rrOrg.Body.String())
+	}
+
+	// 3. Empty items returns 400
+	reqEmpty := httptest.NewRequest(http.MethodPost, "/api/library/organize", bytes.NewBufferString(`{"items":[]}`))
+	rrEmpty := httptest.NewRecorder()
+	mux.ServeHTTP(rrEmpty, reqEmpty)
+	if rrEmpty.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 Bad Request for empty items, got %d", rrEmpty.Code)
+	}
+}

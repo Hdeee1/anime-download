@@ -597,3 +597,153 @@ func (cs *CatalogService) ListAnimeEpisodeTargets(animeID string, seasonFilter i
 
 	return "", nil, fmt.Errorf("anime with id %q not found", animeID)
 }
+
+// BasePath returns the configured root storage path.
+func (cs *CatalogService) BasePath() string {
+	return cs.basePath
+}
+
+// FindAnimeByTitle performs a case-insensitive lookup by title or slugified ID.
+func (cs *CatalogService) FindAnimeByTitle(title string) (id, canonicalTitle string, exists bool) {
+	cs.mu.RLock()
+	defer cs.mu.RUnlock()
+
+	if cs.data == nil {
+		return "", "", false
+	}
+
+	targetSlug := slugifyTitle(title)
+	for _, a := range cs.data.Anime {
+		if strings.EqualFold(strings.TrimSpace(a.Title), strings.TrimSpace(title)) || a.ID == targetSlug {
+			return a.ID, a.Title, true
+		}
+	}
+	return "", "", false
+}
+
+// HasEpisode checks whether an anime/season/episode exists in the catalog.
+func (cs *CatalogService) HasEpisode(animeTitle string, season, episode int) bool {
+	cs.mu.RLock()
+	defer cs.mu.RUnlock()
+
+	if cs.data == nil {
+		return false
+	}
+	targetSlug := slugifyTitle(animeTitle)
+	for _, a := range cs.data.Anime {
+		if strings.EqualFold(strings.TrimSpace(a.Title), strings.TrimSpace(animeTitle)) || a.ID == targetSlug {
+			for _, s := range a.Seasons {
+				if s.Season == season {
+					for _, ep := range s.Episodes {
+						if ep.Number == episode {
+							return true
+						}
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
+// RegisterLocalEpisodes ensures anime, seasons, and episodes from organized local files exist in anime_list.json.
+func (cs *CatalogService) RegisterLocalEpisodes(items []model.LibraryOrganizeItem) (addedAnime int, addedEpisodes int, err error) {
+	if len(items) == 0 {
+		return 0, 0, nil
+	}
+
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+
+	if cs.data == nil {
+		return 0, 0, fmt.Errorf("catalog data is not loaded")
+	}
+
+	changed := false
+	for _, item := range items {
+		cleanTitle := strings.TrimSpace(item.AnimeTitle)
+		if cleanTitle == "" || item.SeasonNumber <= 0 || item.EpisodeNumber <= 0 {
+			continue
+		}
+
+		targetSlug := slugifyTitle(cleanTitle)
+		animeIdx := -1
+		for i, a := range cs.data.Anime {
+			if strings.EqualFold(strings.TrimSpace(a.Title), cleanTitle) || a.ID == targetSlug {
+				animeIdx = i
+				break
+			}
+		}
+
+		if animeIdx == -1 {
+			cs.data.Anime = append(cs.data.Anime, model.AnimeData{
+				ID:      targetSlug,
+				Title:   cleanTitle,
+				Seasons: []model.SeasonData{},
+			})
+			animeIdx = len(cs.data.Anime) - 1
+			addedAnime++
+			changed = true
+		}
+
+		anime := &cs.data.Anime[animeIdx]
+		seasonIdx := -1
+		for i, s := range anime.Seasons {
+			if s.Season == item.SeasonNumber {
+				seasonIdx = i
+				break
+			}
+		}
+
+		if seasonIdx == -1 {
+			anime.Seasons = append(anime.Seasons, model.SeasonData{
+				Season:        item.SeasonNumber,
+				Title:         fmt.Sprintf("Season %d", item.SeasonNumber),
+				TotalEpisodes: 0,
+				Episodes:      []model.EpisodeData{},
+			})
+			seasonIdx = len(anime.Seasons) - 1
+			changed = true
+		}
+
+		season := &anime.Seasons[seasonIdx]
+		epExists := false
+		for _, ep := range season.Episodes {
+			if ep.Number == item.EpisodeNumber {
+				epExists = true
+				break
+			}
+		}
+
+		if !epExists {
+			season.Episodes = append(season.Episodes, model.EpisodeData{
+				Number: item.EpisodeNumber,
+				URL:    "",
+			})
+			sort.Slice(season.Episodes, func(i, j int) bool {
+				return season.Episodes[i].Number < season.Episodes[j].Number
+			})
+			if len(season.Episodes) > season.TotalEpisodes {
+				season.TotalEpisodes = len(season.Episodes)
+			}
+			addedEpisodes++
+			changed = true
+		}
+	}
+
+	if changed {
+		sort.Slice(cs.data.Anime, func(i, j int) bool {
+			return cs.data.Anime[i].Title < cs.data.Anime[j].Title
+		})
+		for i := range cs.data.Anime {
+			sort.Slice(cs.data.Anime[i].Seasons, func(a, b int) bool {
+				return cs.data.Anime[i].Seasons[a].Season < cs.data.Anime[i].Seasons[b].Season
+			})
+		}
+		if err := cs.saveToFileLocked(); err != nil {
+			return 0, 0, fmt.Errorf("save catalog after registering local episodes: %w", err)
+		}
+	}
+
+	return addedAnime, addedEpisodes, nil
+}
