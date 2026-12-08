@@ -16,3 +16,13 @@
     - Enables per-module HTTP browser caching.
   - **Negative / Trade-off:**
     - Requires a modern browser supporting Native ES Modules (supported by >99% of global browsers since 2018).
+
+## 2026-11-23 Endpoint and UI for Editing Episode URLs
+Context: Users may enter incorrect, broken, or expired direct download URLs when adding new anime or appending episodes. Previously, modifying an episode URL required manual JSON editing or re-importing the episode with exact metadata.
+Decision: Introduce a dedicated REST endpoint `PUT /api/anime/{id}/seasons/{season}/episodes/{episode}` backed by atomic catalog persistence and active download conflict checks, paired with an interactive modal and direct "Edit URL" action button on each episode row in the detail view.
+Consequences: Users can immediately inspect and correct episode URLs directly in the UI without restarting the application or risking corruption, while concurrent downloads of the same episode are protected against in-flight race conditions.
+
+## 2026-12-08 Episode Archive & Extract Support (Auto-Archive & External Detection)
+Context: Downloaded `.mp4` episodes consume significant disk space over time. Users need a way to archive episodes (automatically after download or manually per episode/season) and extract them back when ready to watch, while also recognizing video/archive files processed manually by external tools.
+Decision: Add `internal/archiver` supporting `.7z` (via `7z` CLI when installed), `.zip` (pure Go `archive/zip`), and `.tar.zst` (via `tar`/`zstd`), with atomic temp-file writes, Zip-Slip path traversal validation, and automatic removal of the source file only after verifying the output. Extend `CatalogService.ResolveEpisodeStorage` to detect `.mp4`, `.mkv`, `.webm`, `.avi` and `.7z`, `.zip`, `.tar.zst` (including `*.mp4.<ext>` / `*.mkv.<ext>` from external tools), add `autoArchive` support to `WorkerPool`, and expose `/api/archive/formats`, single-episode, and batch `/archive` & `/extract` endpoints plus UI controls.
+Consequences: Both in-app and externally archived/extracted episodes are seamlessly tracked as downloaded without editing `anime_list.json`. Note that `.mp4` H.264/HEVC video is already compressed, so lossless archiving yields modest savings (~1–5%) compared to re-encoding, while preserving exact original video quality upon extraction.

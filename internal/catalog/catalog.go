@@ -108,6 +108,21 @@ func (cs *CatalogService) saveToFileLocked() error {
 	return nil
 }
 
+// EpisodeStorageInfo describes the resolved local file state for an episode.
+type EpisodeStorageInfo struct {
+	FolderPath    string
+	BaseName      string
+	Filename      string
+	FullPath      string
+	StorageStatus string
+	IsDownloaded  bool
+	IsArchived    bool
+	FileSize      int64
+}
+
+var videoExts = []string{".mp4", ".mkv", ".webm", ".avi"}
+var archiveExts = []string{".7z", ".zip", ".tar.zst", ".mp4.7z", ".mp4.zip", ".mp4.tar.zst", ".mkv.7z", ".mkv.zip", ".mkv.tar.zst"}
+
 // GetStoragePath returns expected folder and filename for an episode with sanitized paths
 func (cs *CatalogService) GetStoragePath(animeTitle string, season, episode int) (folderPath, filename, fullPath string) {
 	safeTitle := sanitizeName(animeTitle)
@@ -115,6 +130,61 @@ func (cs *CatalogService) GetStoragePath(animeTitle string, season, episode int)
 	filename = fmt.Sprintf("%s - S%02dE%02d.mp4", safeTitle, season, episode)
 	fullPath = filepath.Join(folderPath, filename)
 	return folderPath, filename, fullPath
+}
+
+// ResolveEpisodeStorage inspects the season directory for either video files (.mp4, .mkv, etc.)
+// or archive files (.7z, .zip, .tar.zst, including *.mp4.7z from external tools).
+func (cs *CatalogService) ResolveEpisodeStorage(animeTitle string, season, episode int) EpisodeStorageInfo {
+	safeTitle := sanitizeName(animeTitle)
+	folderPath := filepath.Join(cs.basePath, safeTitle, fmt.Sprintf("Season %d", season))
+	baseName := fmt.Sprintf("%s - S%02dE%02d", safeTitle, season, episode)
+	defaultName := baseName + ".mp4"
+	defaultPath := filepath.Join(folderPath, defaultName)
+
+	for _, ext := range videoExts {
+		name := baseName + ext
+		p := filepath.Join(folderPath, name)
+		if info, err := os.Stat(p); err == nil && !info.IsDir() && info.Size() > 0 {
+			return EpisodeStorageInfo{
+				FolderPath:    folderPath,
+				BaseName:      baseName,
+				Filename:      name,
+				FullPath:      p,
+				StorageStatus: model.StorageVideo,
+				IsDownloaded:  true,
+				IsArchived:    false,
+				FileSize:      info.Size(),
+			}
+		}
+	}
+
+	for _, ext := range archiveExts {
+		name := baseName + ext
+		p := filepath.Join(folderPath, name)
+		if info, err := os.Stat(p); err == nil && !info.IsDir() && info.Size() > 0 {
+			return EpisodeStorageInfo{
+				FolderPath:    folderPath,
+				BaseName:      baseName,
+				Filename:      name,
+				FullPath:      p,
+				StorageStatus: model.StorageArchived,
+				IsDownloaded:  true,
+				IsArchived:    true,
+				FileSize:      info.Size(),
+			}
+		}
+	}
+
+	return EpisodeStorageInfo{
+		FolderPath:    folderPath,
+		BaseName:      baseName,
+		Filename:      defaultName,
+		FullPath:      defaultPath,
+		StorageStatus: model.StorageMissing,
+		IsDownloaded:  false,
+		IsArchived:    false,
+		FileSize:      0,
+	}
 }
 
 // GetAllAnime returns a summary list of all anime with downloaded counts
@@ -140,8 +210,7 @@ func (cs *CatalogService) GetAllAnime() []model.AnimeSummary {
 			totalEpisodes += seasonTotal
 
 			for _, ep := range s.Episodes {
-				_, _, fullPath := cs.GetStoragePath(a.Title, s.Season, ep.Number)
-				if info, err := os.Stat(fullPath); err == nil && !info.IsDir() && info.Size() > 0 {
+				if storage := cs.ResolveEpisodeStorage(a.Title, s.Season, ep.Number); storage.IsDownloaded {
 					downloadedCount++
 				}
 			}
@@ -195,22 +264,19 @@ func (cs *CatalogService) getAnimeDetailLocked(id string) (*model.AnimeDetail, e
 				}
 
 				for _, ep := range s.Episodes {
-					_, filename, fullPath := cs.GetStoragePath(a.Title, s.Season, ep.Number)
-					isDownloaded := false
-					var fileSize int64 = 0
-
-					if info, err := os.Stat(fullPath); err == nil && !info.IsDir() && info.Size() > 0 {
-						isDownloaded = true
-						fileSize = info.Size()
+					storage := cs.ResolveEpisodeStorage(a.Title, s.Season, ep.Number)
+					if storage.IsDownloaded {
 						sDetail.DownloadedCount++
 					}
 
 					sDetail.Episodes = append(sDetail.Episodes, model.EpisodeDetail{
-						Number:       ep.Number,
-						URL:          ep.URL,
-						IsDownloaded: isDownloaded,
-						Filename:     filename,
-						FileSize:     fileSize,
+						Number:        ep.Number,
+						URL:           ep.URL,
+						IsDownloaded:  storage.IsDownloaded,
+						IsArchived:    storage.IsArchived,
+						StorageStatus: storage.StorageStatus,
+						Filename:      storage.Filename,
+						FileSize:      storage.FileSize,
 					})
 				}
 
@@ -411,4 +477,123 @@ func (cs *CatalogService) FindEpisode(animeID string, seasonNumber, episodeNumbe
 	}
 
 	return "", "", fmt.Errorf("anime %s not found", animeID)
+}
+
+// UpdateEpisodeURL updates the direct download URL of a specific episode in an anime season.
+func (cs *CatalogService) UpdateEpisodeURL(animeID string, seasonNumber, episodeNumber int, newURL string) (*model.EpisodeDetail, error) {
+	cleanURL := strings.TrimSpace(newURL)
+	if cleanURL == "" {
+		return nil, fmt.Errorf("url cannot be empty")
+	}
+	if !strings.HasPrefix(cleanURL, "http://") && !strings.HasPrefix(cleanURL, "https://") {
+		return nil, fmt.Errorf("url must start with http:// or https://")
+	}
+
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+
+	if cs.data == nil {
+		return nil, fmt.Errorf("catalog data is not loaded")
+	}
+
+	var targetAnime *model.AnimeData
+	for i := range cs.data.Anime {
+		if cs.data.Anime[i].ID == animeID {
+			targetAnime = &cs.data.Anime[i]
+			break
+		}
+	}
+	if targetAnime == nil {
+		return nil, fmt.Errorf("anime with id %q not found", animeID)
+	}
+
+	var targetSeason *model.SeasonData
+	for i := range targetAnime.Seasons {
+		if targetAnime.Seasons[i].Season == seasonNumber {
+			targetSeason = &targetAnime.Seasons[i]
+			break
+		}
+	}
+	if targetSeason == nil {
+		return nil, fmt.Errorf("season %d not found for anime %q", seasonNumber, animeID)
+	}
+
+	epIdx := -1
+	for i := range targetSeason.Episodes {
+		if targetSeason.Episodes[i].Number == episodeNumber {
+			epIdx = i
+			break
+		}
+	}
+	if epIdx == -1 {
+		return nil, fmt.Errorf("episode %d not found in season %d", episodeNumber, seasonNumber)
+	}
+
+	targetSeason.Episodes[epIdx].URL = cleanURL
+
+	if err := cs.saveToFileLocked(); err != nil {
+		return nil, fmt.Errorf("failed to save catalog: %w", err)
+	}
+
+	storage := cs.ResolveEpisodeStorage(targetAnime.Title, seasonNumber, episodeNumber)
+
+	return &model.EpisodeDetail{
+		Number:        episodeNumber,
+		URL:           cleanURL,
+		IsDownloaded:  storage.IsDownloaded,
+		IsArchived:    storage.IsArchived,
+		StorageStatus: storage.StorageStatus,
+		Filename:      storage.Filename,
+		FileSize:      storage.FileSize,
+	}, nil
+}
+
+// EpisodeTarget represents an episode coordinate within a season.
+type EpisodeTarget struct {
+	Season  int
+	Episode int
+}
+
+// ListAnimeEpisodeTargets returns the anime title and matching episodes for batch operations.
+// If seasonFilter > 0, only episodes from that season are included.
+// If episodeFilter is non-empty, only episodes in that slice are included.
+func (cs *CatalogService) ListAnimeEpisodeTargets(animeID string, seasonFilter int, episodeFilter []int) (string, []EpisodeTarget, error) {
+	cs.mu.RLock()
+	defer cs.mu.RUnlock()
+
+	if cs.data == nil {
+		return "", nil, fmt.Errorf("catalog is empty")
+	}
+
+	var epSet map[int]bool
+	if len(episodeFilter) > 0 {
+		epSet = make(map[int]bool, len(episodeFilter))
+		for _, ep := range episodeFilter {
+			epSet[ep] = true
+		}
+	}
+
+	for _, a := range cs.data.Anime {
+		if a.ID != animeID {
+			continue
+		}
+		var targets []EpisodeTarget
+		for _, s := range a.Seasons {
+			if seasonFilter > 0 && s.Season != seasonFilter {
+				continue
+			}
+			for _, ep := range s.Episodes {
+				if epSet != nil && !epSet[ep.Number] {
+					continue
+				}
+				targets = append(targets, EpisodeTarget{
+					Season:  s.Season,
+					Episode: ep.Number,
+				})
+			}
+		}
+		return a.Title, targets, nil
+	}
+
+	return "", nil, fmt.Errorf("anime with id %q not found", animeID)
 }

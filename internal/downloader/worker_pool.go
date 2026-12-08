@@ -136,6 +136,24 @@ func (wp *WorkerPool) Cancel(jobID string) bool {
 	return false
 }
 
+// IsEpisodeBusy checks whether an episode is currently queued or downloading
+func (wp *WorkerPool) IsEpisodeBusy(animeID string, season, episode int) bool {
+	if wp == nil {
+		return false
+	}
+	wp.jobsMu.RLock()
+	defer wp.jobsMu.RUnlock()
+
+	for _, job := range wp.jobs {
+		if job.AnimeID == animeID && job.Season == season && job.Episode == episode {
+			if job.Status == model.StatusQueued || job.Status == model.StatusDownloading {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (wp *WorkerPool) GetAllJobs() []model.DownloadJob {
 	wp.jobsMu.RLock()
 	defer wp.jobsMu.RUnlock()

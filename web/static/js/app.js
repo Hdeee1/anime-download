@@ -55,7 +55,8 @@ function initSSE() {
       updateEpisodeProgress(data);
     },
     completed(data) {
-      showToast(`Selesai mengunduh: ${data.filename}`, 'success');
+      const label = data.isArchived ? 'Selesai & diarsipkan' : 'Selesai mengunduh';
+      showToast(`${label}: ${data.filename}`, 'success');
       state.activeJobs.delete(data.jobId);
       refreshWorkerStatus();
       renderTray();
@@ -71,6 +72,16 @@ function initSSE() {
           renderCatalog(list);
         });
       }
+    },
+    archive_started(data) {
+      showToast(`Mengarsipkan Episode ${data.episode} (${data.format})...`, 'info');
+    },
+    archive_completed(data) {
+      const saved = Math.max(0, (data.oldSize || 0) - (data.fileSize || 0));
+      showToast(`Arsip selesai: ${data.filename} (hemat ${saved > 0 ? Math.round((saved / data.oldSize) * 100) : 0}%)`, 'success');
+    },
+    archive_failed(data) {
+      showToast(`Auto-arsip Episode ${data.episode} gagal: ${data.error} (file .mp4 tetap disimpan)`, 'error', 6000);
     },
     failed(data) {
       showToast(`Gagal mengunduh Episode ${data.episode}: ${data.error}`, 'error', 6000);

@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 
+	"anime-download/internal/archiver"
 	"anime-download/internal/catalog"
 	"anime-download/internal/downloader"
 	"anime-download/internal/model"
@@ -42,6 +42,16 @@ func (h *DownloadHandler) EnqueueDownloads(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	var normFormat string
+	if req.AutoArchive {
+		var fmtErr error
+		normFormat, fmtErr = archiver.NormalizeFormat(req.ArchiveFormat)
+		if fmtErr != nil {
+			writeError(w, http.StatusBadRequest, fmtErr.Error())
+			return
+		}
+	}
+
 	enqueuedJobs := make([]model.DownloadJob, 0, len(req.EpisodeNumbers))
 
 	for _, epNum := range req.EpisodeNumbers {
@@ -50,26 +60,26 @@ func (h *DownloadHandler) EnqueueDownloads(w http.ResponseWriter, r *http.Reques
 			continue // skip invalid episodes
 		}
 
-		_, filename, fullPath := h.catalog.GetStoragePath(title, req.SeasonNumber, epNum)
-
-		// Check if already exists
-		if info, err := os.Stat(fullPath); err == nil && !info.IsDir() {
-			continue // skip already downloaded file
+		storage := h.catalog.ResolveEpisodeStorage(title, req.SeasonNumber, epNum)
+		if storage.IsDownloaded {
+			continue // skip already downloaded or archived file
 		}
 
 		jobID := downloader.GenerateJobID(req.AnimeID, req.SeasonNumber, epNum)
 		job := &model.DownloadJob{
-			JobID:      jobID,
-			AnimeID:    req.AnimeID,
-			AnimeTitle: title,
-			Season:     req.SeasonNumber,
-			Episode:    epNum,
-			URL:        epURL,
-			TargetPath: fullPath,
-			Filename:   filename,
-			Status:     model.StatusQueued,
-			Progress:   0,
-			Speed:      "0 KB/s",
+			JobID:         jobID,
+			AnimeID:       req.AnimeID,
+			AnimeTitle:    title,
+			Season:        req.SeasonNumber,
+			Episode:       epNum,
+			URL:           epURL,
+			TargetPath:    storage.FullPath,
+			Filename:      storage.Filename,
+			Status:        model.StatusQueued,
+			Progress:      0,
+			Speed:         "0 KB/s",
+			AutoArchive:   req.AutoArchive,
+			ArchiveFormat: normFormat,
 		}
 
 		jobSnapshot := *job
