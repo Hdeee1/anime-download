@@ -70,6 +70,15 @@ export const API = {
     return this.put(`/api/anime/${animeId}/seasons/${seasonNumber}/episodes/${episodeNumber}`, { url });
   },
 
+  // Library Scan & Organize Endpoints
+  async scanLibrary() {
+    return this.post('/api/library/scan', {});
+  },
+
+  async organizeLibrary(items) {
+    return this.post('/api/library/organize', { items });
+  },
+
   // Archive / Extract Endpoints
   async getArchiveFormats() {
     return this.get('/api/archive/formats');

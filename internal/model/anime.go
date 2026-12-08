@@ -145,3 +145,38 @@ type ArchiveActionResult struct {
 	StorageStatus string `json:"storageStatus"`
 	Error         string `json:"error,omitempty"`
 }
+
+// Library Scan & Organize Models
+type LibraryScanItem struct {
+	SourcePath            string `json:"sourcePath"`
+	RelativeSource        string `json:"relativeSource"`
+	AnimeTitle            string `json:"animeTitle"`
+	SeasonNumber          int    `json:"seasonNumber"`
+	EpisodeNumber         int    `json:"episodeNumber"`
+	TargetPath            string `json:"targetPath"`
+	RelativeTarget        string `json:"relativeTarget"`
+	FileSize              int64  `json:"fileSize"`
+	AlreadyExistsInTarget bool   `json:"alreadyExistsInTarget"`
+	InCatalog             bool   `json:"inCatalog"`
+	ConflictReason        string `json:"conflictReason,omitempty"`
+}
+
+type LibraryOrganizeItem struct {
+	SourcePath    string `json:"sourcePath"`
+	AnimeTitle    string `json:"animeTitle"`
+	SeasonNumber  int    `json:"seasonNumber"`
+	EpisodeNumber int    `json:"episodeNumber"`
+}
+
+type LibraryOrganizeRequest struct {
+	Items []LibraryOrganizeItem `json:"items"`
+}
+
+type LibraryOrganizeResult struct {
+	MovedCount      int      `json:"movedCount"`
+	SkippedCount    int      `json:"skippedCount"`
+	RemovedDirs     int      `json:"removedDirs"`
+	RegisteredAnime int      `json:"registeredAnime"`
+	RegisteredEps   int      `json:"registeredEpisodes"`
+	Errors          []string `json:"errors,omitempty"`
+}

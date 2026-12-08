@@ -12,6 +12,7 @@ import (
 	"anime-download/internal/archiver"
 	"anime-download/internal/catalog"
 	"anime-download/internal/model"
+	"anime-download/internal/organizer"
 )
 
 type EpisodeBusyChecker interface {
@@ -224,6 +225,51 @@ func (h *AnimeHandler) BatchArchiveAnime(w http.ResponseWriter, r *http.Request)
 // BatchExtractAnime handles POST /api/anime/{id}/extract
 func (h *AnimeHandler) BatchExtractAnime(w http.ResponseWriter, r *http.Request) {
 	h.handleBatchStorageAction(w, r, false)
+}
+
+// ScanLibrary handles POST /api/library/scan
+func (h *AnimeHandler) ScanLibrary(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+
+	items, err := organizer.ScanLibrary(h.catalog)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Failed to scan library: "+err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"totalFound": len(items),
+		"items":      items,
+	})
+}
+
+// OrganizeLibrary handles POST /api/library/organize
+func (h *AnimeHandler) OrganizeLibrary(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+
+	var req model.LibraryOrganizeRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid request payload: "+err.Error())
+		return
+	}
+	if len(req.Items) == 0 {
+		writeError(w, http.StatusBadRequest, "At least one item is required")
+		return
+	}
+
+	res, err := organizer.OrganizeLibrary(h.catalog, req.Items)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (h *AnimeHandler) handleSingleStorageAction(w http.ResponseWriter, r *http.Request, isArchive bool) {

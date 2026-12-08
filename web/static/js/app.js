@@ -25,6 +25,7 @@ import {
   expandTray,
 } from './components/download-tray.js';
 import { initImportModal } from './components/import-modal.js';
+import { initLibraryModal } from './components/library-modal.js';
 
 // Setup Server-Sent Events (SSE) Listener
 function initSSE() {
@@ -136,6 +137,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
       if (state.currentAnime && (state.currentAnime.id === result.id || isNewAnime)) {
         await openAnimeDetail(result.id, true);
+      }
+    },
+  });
+
+  initLibraryModal({
+    onOrganizeSuccess: async () => {
+      state.animeList = await API.getAnimeList();
+      renderCatalog(state.animeList);
+
+      if (state.currentAnime && state.currentAnime.id) {
+        await openAnimeDetail(state.currentAnime.id, true);
       }
     },
   });
