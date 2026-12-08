@@ -1,6 +1,7 @@
 package downloader
 
 import (
+	"bytes"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -284,5 +285,75 @@ func TestWorkerPool_IsEpisodeBusy(t *testing.T) {
 
 	if wp.IsEpisodeBusy("busy-anime", 1, 2) {
 		t.Errorf("Expected episode to not be busy when completed")
+	}
+}
+
+func TestWorkerPool_AutoArchive(t *testing.T) {
+	payload := bytes.Repeat([]byte("auto-archive-video-content"), 1024)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(payload)
+	}))
+	defer srv.Close()
+
+	wp := NewWorkerPool(1, 10)
+	wp.Start()
+	defer wp.Stop()
+
+	sseCh := wp.Subscribe()
+	defer wp.Unsubscribe(sseCh)
+
+	tempDir := t.TempDir()
+	targetPath := filepath.Join(tempDir, "Test - S01E01.mp4")
+	job := &model.DownloadJob{
+		JobID:         GenerateJobID("test", 1, 1),
+		AnimeID:       "test",
+		AnimeTitle:    "Test",
+		Season:        1,
+		Episode:       1,
+		URL:           srv.URL,
+		TargetPath:    targetPath,
+		Filename:      "Test - S01E01.mp4",
+		Status:        model.StatusQueued,
+		AutoArchive:   true,
+		ArchiveFormat: "zip",
+	}
+
+	if err := wp.Enqueue(job); err != nil {
+		t.Fatalf("Enqueue failed: %v", err)
+	}
+
+	var gotArchiveCompleted bool
+	var gotCompleted bool
+	timeout := time.After(5 * time.Second)
+loop:
+	for {
+		select {
+		case evt := <-sseCh:
+			if evt.Event == "archive_completed" {
+				gotArchiveCompleted = true
+			}
+			if evt.Event == "completed" {
+				gotCompleted = true
+				break loop
+			}
+			if evt.Event == "failed" {
+				t.Fatalf("unexpected failed event: %+v", evt.Data)
+			}
+		case <-timeout:
+			t.Fatalf("timed out waiting for auto-archive completion")
+		}
+	}
+
+	if !gotArchiveCompleted || !gotCompleted {
+		t.Fatalf("expected archive_completed=%v and completed=%v", gotArchiveCompleted, gotCompleted)
+	}
+
+	if _, err := os.Stat(targetPath); !os.IsNotExist(err) {
+		t.Fatalf("expected .mp4 to be removed after auto-archive")
+	}
+	zipPath := filepath.Join(tempDir, "Test - S01E01.zip")
+	if info, err := os.Stat(zipPath); err != nil || info.Size() == 0 {
+		t.Fatalf("expected non-empty zip archive at %s, err=%v", zipPath, err)
 	}
 }

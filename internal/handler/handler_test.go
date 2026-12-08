@@ -263,3 +263,114 @@ func TestAnimeHandler_UpdateEpisodeURL(t *testing.T) {
 		t.Errorf("Expected status 400 Bad Request for invalid season path, got %d", rrBadSeason.Code)
 	}
 }
+
+func TestAnimeHandler_ArchiveAndExtractEndpoints(t *testing.T) {
+	storageDir := t.TempDir()
+	jsonFile := filepath.Join(t.TempDir(), "anime_list.json")
+
+	initial := `{
+  "anime": [
+    {
+      "id": "test-anime",
+      "title": "Test Anime",
+      "seasons": [
+        {
+          "season": 1,
+          "title": "Season 1",
+          "totalEpisodes": 2,
+          "episodes": [
+            {"number": 1, "url": "https://example.com/1.mp4"},
+            {"number": 2, "url": "https://example.com/2.mp4"}
+          ]
+        }
+      ]
+    }
+  ]
+}`
+	if err := os.WriteFile(jsonFile, []byte(initial), 0644); err != nil {
+		t.Fatalf("write json: %v", err)
+	}
+
+	cs, err := catalog.NewCatalogService(jsonFile, storageDir)
+	if err != nil {
+		t.Fatalf("NewCatalogService: %v", err)
+	}
+
+	seasonDir := filepath.Join(storageDir, "Test Anime", "Season 1")
+	if err := os.MkdirAll(seasonDir, 0755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	ep1Path := filepath.Join(seasonDir, "Test Anime - S01E01.mp4")
+	ep2Path := filepath.Join(seasonDir, "Test Anime - S01E02.mp4")
+	if err := os.WriteFile(ep1Path, bytes.Repeat([]byte("video-data"), 256), 0644); err != nil {
+		t.Fatalf("write ep1: %v", err)
+	}
+	if err := os.WriteFile(ep2Path, bytes.Repeat([]byte("video-data-2"), 256), 0644); err != nil {
+		t.Fatalf("write ep2: %v", err)
+	}
+
+	wp := downloader.NewWorkerPool(1, 10)
+	animeHandler := NewAnimeHandler(cs, wp)
+	downloadHandler := NewDownloadHandler(cs, wp)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/archive/formats", animeHandler.GetArchiveFormats)
+	mux.HandleFunc("POST /api/anime/{id}/archive", animeHandler.BatchArchiveAnime)
+	mux.HandleFunc("POST /api/anime/{id}/extract", animeHandler.BatchExtractAnime)
+	mux.HandleFunc("POST /api/anime/{id}/seasons/{season}/episodes/{episode}/archive", animeHandler.ArchiveEpisode)
+	mux.HandleFunc("POST /api/anime/{id}/seasons/{season}/episodes/{episode}/extract", animeHandler.ExtractEpisode)
+	mux.HandleFunc("POST /api/downloads", downloadHandler.EnqueueDownloads)
+
+	// 1. Archive single episode (zip)
+	req := httptest.NewRequest(http.MethodPost, "/api/anime/test-anime/seasons/1/episodes/1/archive", bytes.NewBufferString(`{"format":"zip"}`))
+	rr := httptest.NewRecorder()
+	mux.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for ArchiveEpisode, got %d: %s", rr.Code, rr.Body.String())
+	}
+	if _, err := os.Stat(ep1Path); !os.IsNotExist(err) {
+		t.Fatalf("expected ep1.mp4 to be removed")
+	}
+
+	// 2. Archiving already-archived episode returns 409
+	reqDup := httptest.NewRequest(http.MethodPost, "/api/anime/test-anime/seasons/1/episodes/1/archive", bytes.NewBufferString(`{"format":"zip"}`))
+	rrDup := httptest.NewRecorder()
+	mux.ServeHTTP(rrDup, reqDup)
+	if rrDup.Code != http.StatusConflict {
+		t.Fatalf("expected 409 Conflict, got %d", rrDup.Code)
+	}
+
+	// 3. Extract single episode
+	reqExt := httptest.NewRequest(http.MethodPost, "/api/anime/test-anime/seasons/1/episodes/1/extract", nil)
+	rrExt := httptest.NewRecorder()
+	mux.ServeHTTP(rrExt, reqExt)
+	if rrExt.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for ExtractEpisode, got %d: %s", rrExt.Code, rrExt.Body.String())
+	}
+	if _, err := os.Stat(ep1Path); err != nil {
+		t.Fatalf("expected ep1.mp4 to be restored: %v", err)
+	}
+
+	// 4. Batch archive & batch extract
+	reqBatchArc := httptest.NewRequest(http.MethodPost, "/api/anime/test-anime/archive", bytes.NewBufferString(`{"format":"zip","seasonNumber":1}`))
+	rrBatchArc := httptest.NewRecorder()
+	mux.ServeHTTP(rrBatchArc, reqBatchArc)
+	if rrBatchArc.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for BatchArchiveAnime, got %d: %s", rrBatchArc.Code, rrBatchArc.Body.String())
+	}
+
+	reqBatchExt := httptest.NewRequest(http.MethodPost, "/api/anime/test-anime/extract", bytes.NewBufferString(`{"seasonNumber":1}`))
+	rrBatchExt := httptest.NewRecorder()
+	mux.ServeHTTP(rrBatchExt, reqBatchExt)
+	if rrBatchExt.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for BatchExtractAnime, got %d: %s", rrBatchExt.Code, rrBatchExt.Body.String())
+	}
+
+	// 5. Invalid auto-archive format in EnqueueDownloads returns 400
+	reqBadFmt := httptest.NewRequest(http.MethodPost, "/api/downloads", bytes.NewBufferString(`{"animeId":"test-anime","seasonNumber":1,"episodeNumbers":[1],"autoArchive":true,"archiveFormat":"rar"}`))
+	rrBadFmt := httptest.NewRecorder()
+	mux.ServeHTTP(rrBadFmt, reqBadFmt)
+	if rrBadFmt.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 Bad Request for invalid archiveFormat, got %d", rrBadFmt.Code)
+	}
+}

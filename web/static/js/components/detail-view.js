@@ -17,6 +17,10 @@ let selectAllCheckboxEl;
 let selectedCountTextEl;
 let btnDownloadSelectedEl;
 let btnDownloadAllSeasonEl;
+let autoArchiveToggleEl;
+let archiveFormatSelectEl;
+let btnArchiveSeasonEl;
+let btnExtractSeasonEl;
 let episodesContainerEl;
 let detailHeroPosterEl;
 
@@ -50,6 +54,10 @@ export function initDetailView({ onDownloadsEnqueued, onJobCanceled } = {}) {
   selectedCountTextEl = document.getElementById('selectedCountText');
   btnDownloadSelectedEl = document.getElementById('btnDownloadSelected');
   btnDownloadAllSeasonEl = document.getElementById('btnDownloadAllSeason');
+  autoArchiveToggleEl = document.getElementById('autoArchiveToggle');
+  archiveFormatSelectEl = document.getElementById('archiveFormatSelect');
+  btnArchiveSeasonEl = document.getElementById('btnArchiveSeason');
+  btnExtractSeasonEl = document.getElementById('btnExtractSeason');
   episodesContainerEl = document.getElementById('episodesContainer');
   detailHeroPosterEl = document.getElementById('detailHeroPoster');
 
@@ -130,6 +138,33 @@ export function initDetailView({ onDownloadsEnqueued, onJobCanceled } = {}) {
 
       triggerBatchDownload(epsToDownload);
     });
+  }
+
+  if (btnArchiveSeasonEl) {
+    btnArchiveSeasonEl.addEventListener('click', () => handleBatchStorageAction(true, btnArchiveSeasonEl));
+  }
+
+  if (btnExtractSeasonEl) {
+    btnExtractSeasonEl.addEventListener('click', () => handleBatchStorageAction(false, btnExtractSeasonEl));
+  }
+
+  loadArchiveFormats();
+}
+
+async function loadArchiveFormats() {
+  if (!archiveFormatSelectEl) return;
+  try {
+    const data = await API.getArchiveFormats();
+    if (data && Array.isArray(data.formats) && data.formats.length > 0) {
+      archiveFormatSelectEl.innerHTML = data.formats
+        .map(
+          (fmt) =>
+            `<option value="${escapeHtml(fmt)}" ${fmt === data.defaultFormat ? 'selected' : ''}>.${escapeHtml(fmt)}</option>`
+        )
+        .join('');
+    }
+  } catch (err) {
+    console.warn('Failed to load archive formats:', err);
   }
 }
 
@@ -299,14 +334,18 @@ export function renderSeasonEpisodes(seasonData) {
     let statusBadge = '';
     let actionButton = '';
 
-    if (ep.isDownloaded) {
-      statusBadge = `<span class="badge badge-emerald">Downloaded (${formatBytes(ep.fileSize)})</span>`;
+    if (ep.isDownloaded && ep.isArchived) {
+      statusBadge = `<span class="badge badge-purple">Arsip (${formatBytes(ep.fileSize)})</span>`;
       actionButton = `
-        <button class="btn btn-secondary btn-sm" disabled style="opacity: 0.6;">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-            <polyline points="20 6 9 17 4 12"></polyline>
-          </svg>
-          <span>Tersedia</span>
+        <button class="btn btn-accent btn-sm btn-extract-single" data-ep="${ep.number}" title="Ekstrak arsip kembali menjadi video">
+          <span>Ekstrak</span>
+        </button>
+      `;
+    } else if (ep.isDownloaded) {
+      statusBadge = `<span class="badge badge-emerald">Video (${formatBytes(ep.fileSize)})</span>`;
+      actionButton = `
+        <button class="btn btn-secondary btn-sm btn-archive-single" data-ep="${ep.number}" title="Arsipkan video untuk hemat penyimpanan">
+          <span>Arsipkan</span>
         </button>
       `;
     } else if (activeJob && activeJob.status === 'DOWNLOADING') {
@@ -419,6 +458,86 @@ function attachEpisodeListEvents(seasonData) {
       }
     });
   });
+
+  document.querySelectorAll('.btn-archive-single').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const epNum = parseInt(btn.dataset.ep);
+      await handleSingleStorageAction(epNum, true, btn);
+    });
+  });
+
+  document.querySelectorAll('.btn-extract-single').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const epNum = parseInt(btn.dataset.ep);
+      await handleSingleStorageAction(epNum, false, btn);
+    });
+  });
+}
+
+async function handleSingleStorageAction(epNum, isArchive, btnEl) {
+  if (!state.currentAnime || !state.currentSeasonNumber) return;
+  const originalHtml = btnEl ? btnEl.innerHTML : '';
+  const format = archiveFormatSelectEl ? archiveFormatSelectEl.value : '';
+
+  try {
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.innerHTML = `<span>${isArchive ? 'Mengarsipkan...' : 'Mengekstrak...'}</span>`;
+    }
+
+    const res = isArchive
+      ? await API.archiveEpisode(state.currentAnime.id, state.currentSeasonNumber, epNum, format)
+      : await API.extractEpisode(state.currentAnime.id, state.currentSeasonNumber, epNum);
+
+    const actionText = isArchive ? 'diarsipkan' : 'diekstrak';
+    showToast(`Episode ${epNum} berhasil ${actionText} (${formatBytes(res.fileSize)}).`, 'success');
+    await openAnimeDetail(state.currentAnime.id, true);
+  } catch (err) {
+    showToast(`Gagal ${isArchive ? 'mengarsipkan' : 'mengekstrak'} Episode ${epNum}: ${err.message}`, 'error');
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.innerHTML = originalHtml;
+    }
+  }
+}
+
+async function handleBatchStorageAction(isArchive, btnEl) {
+  if (!state.currentAnime || !state.currentSeasonNumber) return;
+  const originalHtml = btnEl ? btnEl.innerHTML : '';
+  const format = archiveFormatSelectEl ? archiveFormatSelectEl.value : '';
+
+  try {
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.innerHTML = `<span>${isArchive ? 'Mengarsipkan...' : 'Mengekstrak...'}</span>`;
+    }
+
+    const res = isArchive
+      ? await API.batchArchive(state.currentAnime.id, state.currentSeasonNumber, [], format)
+      : await API.batchExtract(state.currentAnime.id, state.currentSeasonNumber, []);
+
+    if (res.processedCount === 0) {
+      showToast(
+        isArchive
+          ? 'Tidak ada episode video yang siap diarsipkan di season ini.'
+          : 'Tidak ada episode arsip yang siap diekstrak di season ini.',
+        'info'
+      );
+    } else {
+      showToast(
+        `Berhasil ${isArchive ? 'mengarsipkan' : 'mengekstrak'} ${res.processedCount} episode!`,
+        'success'
+      );
+      await openAnimeDetail(state.currentAnime.id, true);
+    }
+  } catch (err) {
+    showToast(`Gagal memproses season: ${err.message}`, 'error');
+  } finally {
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.innerHTML = originalHtml;
+    }
+  }
 }
 
 export function openEditUrlModal(ep) {
@@ -540,11 +659,15 @@ export async function triggerBatchDownload(episodeNumbers) {
   if (!state.currentAnime || !state.currentSeasonNumber || episodeNumbers.length === 0) return;
 
   try {
+    const autoArchive = Boolean(autoArchiveToggleEl && autoArchiveToggleEl.checked);
+    const archiveFormat = archiveFormatSelectEl ? archiveFormatSelectEl.value : '';
     showToast(`Mendaftarkan ${episodeNumbers.length} episode ke antrean...`, 'info');
     const res = await API.enqueueDownloads(
       state.currentAnime.id,
       state.currentSeasonNumber,
-      episodeNumbers
+      episodeNumbers,
+      autoArchive,
+      archiveFormat
     );
 
     if (res.enqueuedCount === 0) {

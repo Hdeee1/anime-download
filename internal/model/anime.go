@@ -47,12 +47,20 @@ type SeasonDetail struct {
 }
 
 type EpisodeDetail struct {
-	Number       int    `json:"number"`
-	URL          string `json:"url"`
-	IsDownloaded bool   `json:"isDownloaded"`
-	Filename     string `json:"filename"`
-	FileSize     int64  `json:"fileSize"`
+	Number        int    `json:"number"`
+	URL           string `json:"url"`
+	IsDownloaded  bool   `json:"isDownloaded"`
+	IsArchived    bool   `json:"isArchived"`
+	StorageStatus string `json:"storageStatus"`
+	Filename      string `json:"filename"`
+	FileSize      int64  `json:"fileSize"`
 }
+
+const (
+	StorageMissing  = "missing"
+	StorageVideo    = "video"
+	StorageArchived = "archived"
+)
 
 // Download Models
 type JobStatus string
@@ -69,6 +77,8 @@ type DownloadRequest struct {
 	AnimeID        string `json:"animeId"`
 	SeasonNumber   int    `json:"seasonNumber"`
 	EpisodeNumbers []int  `json:"episodeNumbers"`
+	AutoArchive    bool   `json:"autoArchive,omitempty"`
+	ArchiveFormat  string `json:"archiveFormat,omitempty"`
 }
 
 type DownloadJob struct {
@@ -87,6 +97,8 @@ type DownloadJob struct {
 	TotalBytes      int64     `json:"totalBytes"`
 	Speed           string    `json:"speed"`
 	Error           *string   `json:"error"`
+	AutoArchive     bool      `json:"autoArchive,omitempty"`
+	ArchiveFormat   string    `json:"archiveFormat,omitempty"`
 }
 
 type APIResponse struct {
@@ -111,4 +123,25 @@ type ImportAnimeRequest struct {
 
 type UpdateEpisodeURLRequest struct {
 	URL string `json:"url"`
+}
+
+// Archive / Extract Models
+type ArchiveActionRequest struct {
+	Format         string `json:"format,omitempty"`
+	SeasonNumber   int    `json:"seasonNumber,omitempty"`
+	EpisodeNumbers []int  `json:"episodeNumbers,omitempty"`
+}
+
+type ArchiveActionResult struct {
+	AnimeID       string `json:"animeId"`
+	Season        int    `json:"season"`
+	Episode       int    `json:"episode"`
+	Action        string `json:"action"`
+	Format        string `json:"format,omitempty"`
+	Filename      string `json:"filename"`
+	FileSize      int64  `json:"fileSize"`
+	OldSize       int64  `json:"oldSize"`
+	SavedBytes    int64  `json:"savedBytes"`
+	StorageStatus string `json:"storageStatus"`
+	Error         string `json:"error,omitempty"`
 }

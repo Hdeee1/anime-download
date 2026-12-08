@@ -126,6 +126,25 @@
           </div>
 
           <div class="toolbar-right">
+            <div class="toolbar-archive-controls">
+              <label class="custom-checkbox auto-archive-toggle" title="Otomatis arsipkan dan hapus .mp4 setelah download selesai">
+                <input type="checkbox" id="autoArchiveToggle">
+                <span class="checkmark"></span>
+                <span class="label-text">Auto-Arsip</span>
+              </label>
+              <label for="archiveFormatSelect" class="sr-only">Format Arsip</label>
+              <select id="archiveFormatSelect" class="archive-format-select" title="Format arsip">
+                <option value="7z">.7z</option>
+                <option value="zip">.zip</option>
+                <option value="tar.zst">.tar.zst</option>
+              </select>
+            </div>
+            <button id="btnArchiveSeason" class="btn btn-secondary" title="Arsipkan semua episode video di season ini">
+              <span>Arsipkan Season</span>
+            </button>
+            <button id="btnExtractSeason" class="btn btn-secondary" title="Ekstrak semua episode arsip di season ini">
+              <span>Ekstrak Season</span>
+            </button>
             <button id="btnDownloadSelected" class="btn btn-primary" disabled>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>

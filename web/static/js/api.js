@@ -70,12 +70,44 @@ export const API = {
     return this.put(`/api/anime/${animeId}/seasons/${seasonNumber}/episodes/${episodeNumber}`, { url });
   },
 
+  // Archive / Extract Endpoints
+  async getArchiveFormats() {
+    return this.get('/api/archive/formats');
+  },
+
+  async archiveEpisode(animeId, seasonNumber, episodeNumber, format = '') {
+    return this.post(`/api/anime/${animeId}/seasons/${seasonNumber}/episodes/${episodeNumber}/archive`, {
+      format,
+    });
+  },
+
+  async extractEpisode(animeId, seasonNumber, episodeNumber) {
+    return this.post(`/api/anime/${animeId}/seasons/${seasonNumber}/episodes/${episodeNumber}/extract`, {});
+  },
+
+  async batchArchive(animeId, seasonNumber = 0, episodeNumbers = [], format = '') {
+    return this.post(`/api/anime/${animeId}/archive`, {
+      seasonNumber,
+      episodeNumbers,
+      format,
+    });
+  },
+
+  async batchExtract(animeId, seasonNumber = 0, episodeNumbers = []) {
+    return this.post(`/api/anime/${animeId}/extract`, {
+      seasonNumber,
+      episodeNumbers,
+    });
+  },
+
   // Download Endpoints
-  async enqueueDownloads(animeId, seasonNumber, episodeNumbers) {
+  async enqueueDownloads(animeId, seasonNumber, episodeNumbers, autoArchive = false, archiveFormat = '') {
     return this.post('/api/downloads', {
       animeId,
       seasonNumber,
       episodeNumbers,
+      autoArchive,
+      archiveFormat,
     });
   },
 
@@ -102,7 +134,16 @@ export const API = {
     };
 
     // Standard events
-    ['progress', 'completed', 'failed', 'canceled', 'enqueued'].forEach((evtType) => {
+    [
+      'progress',
+      'completed',
+      'failed',
+      'canceled',
+      'enqueued',
+      'archive_started',
+      'archive_completed',
+      'archive_failed',
+    ].forEach((evtType) => {
       eventSource.addEventListener(evtType, (e) => {
         try {
           const data = JSON.parse(e.data);

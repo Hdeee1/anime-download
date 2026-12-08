@@ -298,3 +298,84 @@ func TestCatalogService_UpdateEpisodeURL(t *testing.T) {
 		t.Errorf("Expected error for non-existent episode, got nil")
 	}
 }
+
+func TestResolveEpisodeStorage_DetectsVideoAndArchives(t *testing.T) {
+	storageDir := t.TempDir()
+	jsonFile := filepath.Join(t.TempDir(), "anime_list.json")
+
+	initial := `{
+  "anime": [
+    {
+      "id": "demo-anime",
+      "title": "Demo Anime",
+      "seasons": [
+        {
+          "season": 1,
+          "title": "Season 1",
+          "totalEpisodes": 4,
+          "episodes": [
+            {"number": 1, "url": "https://example.com/1.mp4"},
+            {"number": 2, "url": "https://example.com/2.mp4"},
+            {"number": 3, "url": "https://example.com/3.mp4"},
+            {"number": 4, "url": "https://example.com/4.mp4"}
+          ]
+        }
+      ]
+    }
+  ]
+}`
+	if err := os.WriteFile(jsonFile, []byte(initial), 0644); err != nil {
+		t.Fatalf("write json: %v", err)
+	}
+
+	cs, err := NewCatalogService(jsonFile, storageDir)
+	if err != nil {
+		t.Fatalf("NewCatalogService: %v", err)
+	}
+
+	seasonDir := filepath.Join(storageDir, "Demo Anime", "Season 1")
+	if err := os.MkdirAll(seasonDir, 0755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+
+	// Ep 1: .mkv (manual extracted video)
+	if err := os.WriteFile(filepath.Join(seasonDir, "Demo Anime - S01E01.mkv"), []byte("mkv"), 0644); err != nil {
+		t.Fatalf("write ep1: %v", err)
+	}
+	// Ep 2: .7z (archived)
+	if err := os.WriteFile(filepath.Join(seasonDir, "Demo Anime - S01E02.7z"), []byte("7zdata"), 0644); err != nil {
+		t.Fatalf("write ep2: %v", err)
+	}
+	// Ep 3: .mp4.zip (external software archive naming)
+	if err := os.WriteFile(filepath.Join(seasonDir, "Demo Anime - S01E03.mp4.zip"), []byte("zipdata"), 0644); err != nil {
+		t.Fatalf("write ep3: %v", err)
+	}
+	// Ep 4: missing
+
+	detail, err := cs.GetAnimeDetail("demo-anime")
+	if err != nil {
+		t.Fatalf("GetAnimeDetail: %v", err)
+	}
+	if detail.Seasons[0].DownloadedCount != 3 {
+		t.Fatalf("expected DownloadedCount=3, got %d", detail.Seasons[0].DownloadedCount)
+	}
+
+	eps := detail.Seasons[0].Episodes
+	if !eps[0].IsDownloaded || eps[0].IsArchived || eps[0].StorageStatus != model.StorageVideo || eps[0].Filename != "Demo Anime - S01E01.mkv" {
+		t.Errorf("ep1 unexpected: %+v", eps[0])
+	}
+	if !eps[1].IsDownloaded || !eps[1].IsArchived || eps[1].StorageStatus != model.StorageArchived || eps[1].Filename != "Demo Anime - S01E02.7z" {
+		t.Errorf("ep2 unexpected: %+v", eps[1])
+	}
+	if !eps[2].IsDownloaded || !eps[2].IsArchived || eps[2].StorageStatus != model.StorageArchived || eps[2].Filename != "Demo Anime - S01E03.mp4.zip" {
+		t.Errorf("ep3 unexpected: %+v", eps[2])
+	}
+	if eps[3].IsDownloaded || eps[3].IsArchived || eps[3].StorageStatus != model.StorageMissing {
+		t.Errorf("ep4 unexpected: %+v", eps[3])
+	}
+
+	summaries := cs.GetAllAnime()
+	if len(summaries) != 1 || summaries[0].DownloadedEpisodes != 3 {
+		t.Errorf("expected summary DownloadedEpisodes=3, got %+v", summaries)
+	}
+}

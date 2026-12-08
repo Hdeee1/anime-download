@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"anime-download/internal/archiver"
 	"anime-download/internal/model"
 )
 
@@ -222,21 +223,69 @@ func (wp *WorkerPool) processJob(job *model.DownloadJob) {
 		return
 	}
 
+	finalFilename := job.Filename
+	finalSize := downloadedBytes
+	isArchived := false
+
+	if job.AutoArchive {
+		format := job.ArchiveFormat
+		if format == "" {
+			format = archiver.DefaultFormat()
+		}
+		wp.Broadcast("archive_started", map[string]any{
+			"jobId":   job.JobID,
+			"animeId": job.AnimeID,
+			"season":  job.Season,
+			"episode": job.Episode,
+			"format":  format,
+		})
+
+		arcPath, arcSize, oldSize, arcErr := archiver.ArchiveFile(jobCtx, targetPath, format)
+		if arcErr != nil {
+			wp.Broadcast("archive_failed", map[string]any{
+				"jobId":   job.JobID,
+				"animeId": job.AnimeID,
+				"season":  job.Season,
+				"episode": job.Episode,
+				"error":   arcErr.Error(),
+			})
+		} else {
+			finalFilename = filepath.Base(arcPath)
+			finalSize = arcSize
+			isArchived = true
+			wp.jobsMu.Lock()
+			job.Filename = finalFilename
+			job.TargetPath = arcPath
+			wp.jobsMu.Unlock()
+
+			wp.Broadcast("archive_completed", map[string]any{
+				"jobId":    job.JobID,
+				"animeId":  job.AnimeID,
+				"season":   job.Season,
+				"episode":  job.Episode,
+				"filename": finalFilename,
+				"fileSize": arcSize,
+				"oldSize":  oldSize,
+			})
+		}
+	}
+
 	// Complete job
 	wp.jobsMu.Lock()
 	job.Status = model.StatusCompleted
 	job.Progress = 100.0
-	job.DownloadedBytes = downloadedBytes
+	job.DownloadedBytes = finalSize
 	job.Speed = "0 KB/s"
 	wp.jobsMu.Unlock()
 
 	wp.Broadcast("completed", map[string]any{
-		"jobId":    job.JobID,
-		"animeId":  job.AnimeID,
-		"season":   job.Season,
-		"episode":  job.Episode,
-		"filename": job.Filename,
-		"fileSize": downloadedBytes,
+		"jobId":      job.JobID,
+		"animeId":    job.AnimeID,
+		"season":     job.Season,
+		"episode":    job.Episode,
+		"filename":   finalFilename,
+		"fileSize":   finalSize,
+		"isArchived": isArchived,
 	})
 }
 
