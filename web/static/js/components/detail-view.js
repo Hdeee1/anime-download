@@ -132,7 +132,7 @@ export function initDetailView({ onDownloadsEnqueued, onJobCanceled } = {}) {
         .map((e) => e.number);
 
       if (epsToDownload.length === 0) {
-        showToast('Semua episode dalam season ini sudah terunduh atau sedang aktif di antrean!', 'info');
+        showToast('Semua episode dalam season ini sudah terunduh atau sedang aktif di antrean', 'info');
         return;
       }
 
@@ -197,10 +197,9 @@ export async function openAnimeDetail(animeId, preserveSeason = false) {
 
     if (heroBadgesEl) {
       heroBadgesEl.innerHTML = `
-        <span class="badge badge-slate">${detail.seasons.length} Seasons</span>
-        <span class="badge badge-slate">${totalEps} Total Episode</span>
+        <span class="badge badge-slate">${detail.seasons.length} Season · ${totalEps} Episode</span>
         <span class="badge ${totalDownloaded === totalEps && totalEps > 0 ? 'badge-emerald' : 'badge-amber'}">
-          ${totalDownloaded} / ${totalEps} Terunduh di Komputer
+          ${totalDownloaded} / ${totalEps} Tersimpan
         </span>
       `;
     }
@@ -525,7 +524,7 @@ async function handleBatchStorageAction(isArchive, btnEl) {
       );
     } else {
       showToast(
-        `Berhasil ${isArchive ? 'mengarsipkan' : 'mengekstrak'} ${res.processedCount} episode!`,
+        `Berhasil ${isArchive ? 'mengarsipkan' : 'mengekstrak'} ${res.processedCount} episode`,
         'success'
       );
       await openAnimeDetail(state.currentAnime.id, true);
@@ -577,7 +576,7 @@ async function handleEditUrlSubmit(e) {
   const newUrl = editUrlInputEl.value.trim();
 
   if (!newUrl) {
-    showToast('URL tidak boleh kosong!', 'error');
+    showToast('URL tidak boleh kosong', 'error');
     return;
   }
   if (!newUrl.startsWith('http://') && !newUrl.startsWith('https://')) {
@@ -611,7 +610,7 @@ async function handleEditUrlSubmit(e) {
     }
 
     closeEditUrlModal();
-    showToast(`URL Episode ${epNum} berhasil diperbarui!`, 'success');
+    showToast(`URL Episode ${epNum} berhasil diperbarui`, 'success');
   } catch (err) {
     showToast('Gagal memperbarui URL: ' + err.message, 'error');
   } finally {
@@ -673,7 +672,7 @@ export async function triggerBatchDownload(episodeNumbers) {
     if (res.enqueuedCount === 0) {
       showToast('Semua episode terpilih sudah berada di antrean atau sudah selesai diunduh.', 'info');
     } else {
-      showToast(`Berhasil mendaftarkan ${res.enqueuedCount} episode!`, 'success');
+      showToast(`Berhasil mendaftarkan ${res.enqueuedCount} episode`, 'success');
     }
 
     if (res.jobs && Array.isArray(res.jobs)) {

@@ -119,12 +119,10 @@ export function renderCatalog(list) {
           <div class="card-header">
             <h2 class="card-title" title="${escapeHtml(anime.title)}">${escapeHtml(anime.title)}</h2>
           </div>
-          <div class="card-meta">
-            <span class="badge badge-slate">${anime.totalSeasons} Season</span>
-            <span class="badge badge-slate">${anime.totalEpisodes} Episode Total</span>
-            <span class="badge ${progressPercent === 100 && anime.totalEpisodes > 0 ? 'badge-emerald' : 'badge-amber'}">
-              ${anime.downloadedEpisodes} / ${anime.totalEpisodes} Terunduh
-            </span>
+          <div class="card-meta-line">
+            <span>${anime.totalSeasons} Season</span>
+            <span>·</span>
+            <span>${anime.totalEpisodes} Episode</span>
           </div>
         </div>
         <div>
@@ -132,8 +130,8 @@ export function renderCatalog(list) {
             <div class="card-progress-fill ${progressPercent === 100 && anime.totalEpisodes > 0 ? 'complete' : ''}" style="width: ${progressPercent}%;"></div>
           </div>
           <div class="card-footer">
-            <span>Status Arsip</span>
-            <span style="font-family: var(--font-mono); font-weight: 600;">${progressPercent}%</span>
+            <span>${anime.downloadedEpisodes} / ${anime.totalEpisodes} tersimpan</span>
+            <span>${progressPercent}%</span>
           </div>
         </div>
       </div>
